@@ -74,13 +74,14 @@ void main(){
 }`;
 
 // shared fragment shader for jets, missiles, plants and buildings
-export const OBJ_FS = `in vec3 vW,vN,vC,vL,vLN; in vec4 vMat; flat in float vSeed; out vec4 o; uniform float uTime; ${COMMON}
+export const OBJ_FS = `in vec3 vW,vN,vC,vL,vLN; in vec4 vMat; flat in float vSeed; out vec4 o; uniform float uTime; uniform vec3 uTint; ${COMMON}
 void main(){
   vec3 n=normalize(vN), v=normalize(uEye-vW);
   if(!gl_FrontFacing && vMat.w==3.) n=-n;
   if(dot(n,v)<-.25) n=-n;
   vec3 c=vC; float metal=vMat.x, rough=vMat.y, emit=vMat.z, ao=1., sunVis=1.;
   int kind=int(vMat.w+.5);
+  if(kind==1) c*=uTint;
   vec3 glow=c*emit;
   if(kind==1){ // aircraft skin: two-tone camouflage, panel seams, rivets, grime
     float camo=smoothstep(.47,.53,fbm(vL.xz*.75+vL.y*1.3+3.));

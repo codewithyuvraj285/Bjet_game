@@ -77,3 +77,24 @@ button,input{font:inherit}
 #pair-panel #remote-qr{width:min(200px,44vh);height:min(200px,44vh);margin:4px 0;background:#fff;flex:none}
 #pair-panel #remote-link{font-size:11px}
 .close-btn{position:absolute;top:8px;right:12px;border:0;background:none;color:#fff;font-size:24px;cursor:pointer}
+
+/* BJET identity + lightweight vector loading mark */
+.brand-lockup{display:flex;align-items:center;justify-content:center;gap:12px}
+.bjet-mark{width:clamp(48px,8vw,76px);height:clamp(48px,8vw,76px);filter:drop-shadow(0 0 18px #19cfff55)}
+.brand-lockup .brand{font-size:clamp(42px,8vw,76px)!important;letter-spacing:-.07em}
+.brand-lockup .brand span{background:linear-gradient(110deg,#21d7ff,#7b69ff,#c24bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+#loading .brand{display:flex;align-items:center;gap:10px}
+#loading .brand:before{content:"";width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,#00d5ff,#5d6cff 55%,#b33cff);clip-path:polygon(0 0,34% 0,34% 42%,100% 15%,73% 53%,100% 85%,34% 100%,0 100%)}
+.customizer{width:min(420px,90vw);padding:14px 16px;border:1px solid #ffffff20;border-radius:16px;background:linear-gradient(120deg,#0c1725e8,#151027e8);text-align:left;box-shadow:0 12px 40px #0005}
+.custom-head,.custom-controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.custom-head{font-size:11px;letter-spacing:.16em;color:#c8eaff}.custom-head span{color:#8b9cb5;font-size:9px}
+.custom-controls{margin-top:10px}.custom-controls label{display:flex;flex-direction:column;gap:6px;font-size:9px;letter-spacing:.12em;color:#9eb4ca;flex:1}
+.custom-controls select{width:100%;padding:9px;background:#101b2b;color:#eaf8ff;border:1px solid #344d68;border-radius:8px;font-size:11px}
+.custom-controls input[type=color]{width:100%;height:36px;border:1px solid #344d68;border-radius:8px;background:#101b2b;padding:3px}
+.lobby-custom{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left;margin:12px 0}
+.lobby-custom div{padding:12px;border:1px solid #ffffff1c;border-radius:10px;background:#ffffff08}
+.lobby-custom b,.lobby-custom span{display:block}.lobby-custom b{font-size:10px;letter-spacing:.12em;color:#8da9c4}.lobby-custom span{margin-top:5px;font-size:12px;color:#eaf8ff}
+#invite-wrap{padding:12px;border:1px solid #ffffff20;border-radius:14px;background:#fff;color:#172033}
+#invite-wrap canvas{display:block;width:180px;height:180px;margin:0 auto 8px}
+#invite-wrap small{font-size:10px;letter-spacing:.12em}
+@media(max-width:520px){.customizer{padding:10px}.lobby-custom{grid-template-columns:1fr 1fr}}

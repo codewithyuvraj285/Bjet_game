@@ -3,28 +3,31 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
-<meta name="theme-color" content="#07111f"/>
-<title>JETSTRIKE — Air Combat</title>
+<meta name="theme-color" content="#07080d"/>
+<meta name="description" content="BJET — futuristic 3D jet combat game"/>
+<link rel="icon" type="image/svg+xml" href="src/assets/bjet-icon.svg"/>
+<title>BJET — Air Combat</title>
 <link rel="stylesheet" href="src/style.css"/>
 </head>
 <body>
 <canvas id="game-canvas"></canvas>
 
 <section id="loading" aria-live="polite">
-  <h1 class="brand">JET<span>STRIKE</span></h1>
+  <div class="brand-lockup"><svg class="bjet-mark" viewBox="0 0 100 100" aria-hidden="true"><path d="M22 10v80h28a34 34 0 0 0 0-68H35v16h15a18 18 0 0 1 0 36H38V10z" fill="url(#bjet-grad)"/><path d="M8 61 91 25 65 51 53 47 34 75 40 56z" fill="#101522" stroke="#23d7ff" stroke-width="2.5"/><defs><linearGradient id="bjet-grad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#00d5ff"/><stop offset=".55" stop-color="#536cff"/><stop offset="1" stop-color="#b33cff"/></linearGradient></defs></svg><h1 class="brand">B<span>JET</span></h1></div>
   <div class="loading-track"><i id="loading-bar"></i></div>
   <p><span id="loading-status">Loading</span> · <b id="loading-percent">1%</b></p>
 </section>
 
 <section id="home" class="page active">
   <div class="start">
-    <h1 class="brand">JET<span>STRIKE</span></h1>
+    <h1 class="brand">B<span>JET</span></h1>
     <p class="muted">Pahadon aur registan ke upar sky fight</p>
     <div class="actions">
       <button class="primary-btn" id="solo-btn">Single player</button>
       <button class="secondary-btn" id="remote-btn">Connect phone</button>
       <button class="secondary-btn" id="duo-btn">2 Players</button>
     </div>
+    <div class="customizer"><div class="custom-head"><b>YOUR FIGHTER</b><span>PERSONALIZE</span></div><div class="custom-controls"><label>JET DESIGN<select id="plane-select"><option value="vajra">VAJRA · STEALTH</option><option value="player">FALCON · TWIN TAIL</option><option value="delta">RAPTOR · DELTA</option></select></label><label>PAINT COLOR<input id="paint-color" type="color" value="#16bce8" aria-label="Jet paint color"/></label></div></div>
     <div class="actions small">
       <button class="secondary-btn" id="plane-btn">✈ PLANE: VAJRA (stealth)</button>
       <button class="secondary-btn" id="gfx-btn">GRAPHICS: HIGH</button>
@@ -47,7 +50,7 @@
 <section id="lobby" class="page">
   <div class="menu">
     <h2>2 PLAYER</h2>
-    <p class="muted" id="lobby-message"></p>
+    <p class="muted" id="lobby-message"></p><div class="customizer lobby-picker"><div class="custom-head"><b>MY FIGHTER LOADOUT</b><span>EDIT BEFORE LAUNCH</span></div><div class="custom-controls"><label>JET DESIGN<select id="lobby-plane-select"><option value="vajra">VAJRA · STEALTH</option><option value="player">FALCON · TWIN TAIL</option><option value="delta">RAPTOR · DELTA</option></select></label><label>PAINT COLOR<input id="lobby-paint-color" type="color" value="#16bce8" aria-label="Jet paint color"/></label></div></div><div class="lobby-custom"><div><b>PLAYER 1 / HOST</b><span id="host-loadout">VAJRA · CYAN</span></div><div><b>PLAYER 2 / GUEST</b><span id="guest-loadout">WAITING FOR PILOT</span></div></div><div id="invite-wrap" hidden><canvas id="invite-qr" width="220" height="220"></canvas><small>SCAN TO JOIN THIS ROOM</small></div>
     <button class="mode" id="create-room"><b>CREATE ROOM</b><small>Main host banunga</small></button>
     <div class="row"><input id="room-code" readonly aria-label="Your room code"/><button class="btn" id="copy-code">COPY</button></div>
     <div class="row"><input id="join-code" maxlength="5" placeholder="CODE" aria-label="Room code to join"/><button class="btn" id="join-room">JOIN</button></div>

@@ -165,7 +165,9 @@ export function createRenderer(canvas, preset = 'high') {
       const jets = [];
       for (const o of scene.objects) {
         const matrix = model(...o.pos, ...o.rot, o.scale);
-        gl.uniformMatrix4fv(obj.u('uM'), false, matrix); draw(gl, meshes[o.mesh]);
+        gl.uniformMatrix4fv(obj.u('uM'), false, matrix);
+        gl.uniform3fv(obj.u('uTint'), o.tint || [1, 1, 1]);
+        draw(gl, meshes[o.mesh]);
         if (o.vapor) jets.push({ matrix, tip: AIRFRAMES[o.mesh].tip, ...o.vapor });
       }
       common(inst); gl.uniformMatrix4fv(inst.u('uVP'), false, cam.vp); gl.uniform1f(inst.u('uTime'), scene.time % 1000);

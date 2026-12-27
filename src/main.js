@@ -4,7 +4,7 @@ import { createRenderer } from './render.js';
 import { createGame, steer, SPEED, COUNTDOWN } from './game.js';
 import { createFx } from './fx.js';
 import { GOAL, REST } from './world.js';
-import { play, unlockAudio, startEngine, engineLoad, stopEngine } from './audio.js';
+import { play, prepareAudio, unlockAudio, startEngine, engineLoad, stopEngine } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 const makeCode = () => Math.random().toString(36).slice(2, 7).toUpperCase();
@@ -14,7 +14,7 @@ const NONE = { x: 0, y: 0, fire: false, missile: false, flare: false, boost: fal
 let view3 = 0, keyGear = false;
 const phone = { ...NONE, at: 0 };
 
-let renderer, mode = 'menu', role = 'solo', plane = 'vajra';
+let renderer, mode = 'menu', role = 'solo', plane = 'vajra', planeColor = '#16bce8', friendColor = '#e85d37';
 let game, fx = createFx(), me = 0;
 let snap, snapAt = 0, mine;                    // guest only
 let peer, conn, friend, friendPlane = 'delta', friendInput = { ...NONE, at: 0 };
@@ -34,14 +34,37 @@ const lobbyText = (t) => { $('#lobby-message').textContent = t; };
 
 // ---------- menu ----------
 function choosePlane(p) {
-  plane = p;
-  $('#plane-btn').textContent = '✈ PLANE: ' + PLANE_NAMES[p];
+  plane = PLANES.includes(p) ? p : 'vajra';
+  $('#plane-btn').textContent = '✈ PLANE: ' + PLANE_NAMES[plane];
+  const select = $('#plane-select'); if (select) select.value = plane; const lobbySelect = $('#lobby-plane-select'); if (lobbySelect) lobbySelect.value = plane;
+  updateLoadout();
+  send(conn, { type: 'custom', plane, color: planeColor });
 }
+const rgb = (hex) => { const n = parseInt(String(hex).replace('#',''), 16); return Number.isFinite(n) ? [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255] : [1,1,1]; };
+function updateLoadout() {
+  const label = (p,c) => `${PLANE_NAMES[p] || p} · ${String(c).toUpperCase()}`;
+  $('#plane-select').value = $('#lobby-plane-select').value = plane;
+  $('#paint-color').value = $('#lobby-paint-color').value = planeColor;
+  if (role === 'guest') {
+    $('#host-loadout').textContent = label(friendPlane, friendColor);
+    $('#guest-loadout').textContent = label(plane, planeColor);
+  } else {
+    $('#host-loadout').textContent = label(plane, planeColor);
+    $('#guest-loadout').textContent = friend ? label(friendPlane, friendColor) : 'WAITING FOR PILOT';
+  }
+}
+$('#plane-select').onchange = (e) => choosePlane(e.target.value);
+const changeColor = (color) => { planeColor = color; $('#paint-color').value = color; $('#lobby-paint-color').value = color; updateLoadout(); send(conn, { type: 'custom', plane, color: planeColor }); };
+$('#paint-color').oninput = (e) => changeColor(e.target.value);
+$('#lobby-plane-select').onchange = (e) => choosePlane(e.target.value);
+$('#lobby-paint-color').oninput = (e) => changeColor(e.target.value);
+
 function toMenu(message = '') {
   mode = 'menu'; stopEngine(); overlay();
   showPage('home'); $('#notice').textContent = message;
 }
 $('#plane-btn').onclick = () => choosePlane(PLANES[(PLANES.indexOf(plane) + 1) % PLANES.length]);
+updateLoadout();
 $('#solo-btn').onclick = () => { leaveRoom(); begin('solo'); };
 $('#duo-btn').onclick = () => { unlockAudio(); leaveRoom(); showPage('lobby'); lobbyText('Ek player CREATE kare, doosra code daal kar JOIN kare.'); };
 
@@ -50,21 +73,26 @@ function leaveRoom() {
   const old = peer;
   peer = conn = friend = null; role = 'solo';
   old?.destroy();
-  $('#room-code').value = ''; $('#launch-btn').hidden = true;
+  $('#room-code').value = ''; $('#launch-btn').hidden = true; $('#invite-wrap').hidden = true;
 }
 $('#create-room').onclick = () => {
   unlockAudio(); leaveRoom(); role = 'host';
   const code = makeCode();
   const p = peer = new Peer('jetstrike-' + code);
   lobbyText('Room ban raha hai…');
-  p.on('open', () => { $('#room-code').value = code; lobbyText('Ye code apne dost ko bhejo. Uske judne ka intezaar…'); });
+  p.on('open', () => {
+    $('#room-code').value = code; lobbyText('Invite QR scan karo ya room code share karo.');
+    const invite = new URL(location.href); invite.searchParams.set('room', code);
+    drawQR(invite.href, 'invite-qr'); $('#invite-wrap').hidden = false; updateLoadout();
+  });
   p.on('connection', (c) => {
     if (conn?.open) { c.on('open', () => c.close()); return; } // room holds two pilots
     conn = c;
     c.on('data', (d) => {
       if (d.type === 'hello') {
-        friendPlane = PLANES.includes(d.plane) ? d.plane : 'delta'; friend = c;
-        $('#launch-btn').hidden = false; lobbyText('Dost jud gaya! LAUNCH dabao.');
+        friendPlane = PLANES.includes(d.plane) ? d.plane : 'delta'; friendColor = /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#e85d37'; friend = c;
+        updateLoadout(); send(c, { type: 'custom', plane, color: planeColor }); $('#launch-btn').hidden = false; lobbyText('Dost jud gaya! Dono pilots ke loadouts ready. LAUNCH dabao.');
+      } else if (d.type === 'custom') { friendPlane = PLANES.includes(d.plane) ? d.plane : friendPlane; friendColor = /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : friendColor; updateLoadout();
       } else if (d.type === 'input') friendInput = { ...clean(d), at: performance.now() };
       else if (d.type === 'pause') togglePause();
     });
@@ -86,8 +114,8 @@ $('#join-room').onclick = () => {
   lobbyText('Connect ho raha hai…');
   p.on('open', () => {
     const c = conn = p.connect('jetstrike-' + code, { reliable: true });
-    c.on('open', () => { send(c, { type: 'hello', plane }); lobbyText('Jud gaye! Host ke LAUNCH ka intezaar…'); });
-    c.on('data', onHost);
+    c.on('open', () => { send(c, { type: 'hello', plane, color: planeColor }); lobbyText('Jud gaye! Host ke LAUNCH ka intezaar…'); updateLoadout(); });
+    c.on('data', (d) => { if (d.type === 'start') { friendPlane = PLANES.includes(d.plane) ? d.plane : 'vajra'; friendColor = /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : '#16bce8'; begin('guest'); } else if (d.type === 'custom') { friendPlane = PLANES.includes(d.plane) ? d.plane : friendPlane; friendColor = /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : friendColor; updateLoadout(); } else if (d.type === 'pause') setPaused(d.value); else onHost(d); });
     c.on('close', () => { if (conn === c) { leaveRoom(); toMenu('Host disconnected.'); } });
   });
   p.on('error', (e) => { if (peer === p) lobbyText('Join error: ' + e.type + '. Code check karo.'); });
@@ -116,9 +144,9 @@ const clean = (d) => {
   };
 };
 const remoteStatus = (t) => { $('#remote-status').textContent = t; $('#remote-mini').textContent = t; };
-function drawQR(text) {
+function drawQR(text, canvasId = 'remote-qr') {
   const qr = new QRCode(-1, Level.M); qr.addData(text); qr.make();
-  const n = qr.getModuleCount(), k = 8, c = $('#remote-qr'), g = c.getContext('2d');
+  const n = qr.getModuleCount(), k = 8, c = $('#' + canvasId), g = c.getContext('2d');
   c.width = c.height = (n + 8) * k;
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
@@ -188,7 +216,7 @@ function begin(as) {
       react(name, data);
       if (role === 'host') events.push([name, data]);
     });
-    if (as === 'host') send(conn, { type: 'start' });
+    if (as === 'host') send(conn, { type: 'start', plane, color: planeColor });
   }
   $('#net-status').textContent = as === 'solo' ? 'SINGLE PLAYER' : as === 'host' ? '2 PLAYER · HOST' : '2 PLAYER · WINGMAN';
   $('#friend-card').hidden = as === 'solo';
@@ -200,16 +228,21 @@ function react(name, data) {
   const own = data.p === me;
   if (name === 'splash') {
     fx.splash(data.pos);
-    if (own) { play('explode'); fx.shake = .8; buzz(200); }
+    if (own) { play('splash'); fx.shake = .8; buzz(200); }
   } else if (name === 'explode') {
     fx.explode(data.pos, data.big);
-    if (!data.quiet) play('explode');
+    if (!data.quiet) play('explode', distanceTo(data.pos));
     if (data.kill) { fx.shake = Math.max(fx.shake, .45); buzz(90); }
   } else if (name === 'playerHit') {
     fx.explode([data.pos[0], data.pos[1], -1], .28);
-    if (own) { play('explode'); fx.shake = 1; buzz(250); }
+    if (own) { play('hit'); play('explode', 30); fx.shake = 1; buzz(250); }
   } else if (name === 'warn' || name === 'lock') { if (own) { play(name); if (name === 'warn') buzz(60); } }
-  else play(name);
+  else if (name === 'missile') play(name, data.p === undefined ? 90 : own ? 0 : 25); // enemy launches sound far away
+  else play(name, own || data.p === undefined ? 0 : 25);
+}
+function distanceTo(pos) {
+  const p = (role === 'guest' ? snap : game)?.players[me];
+  return p && pos ? Math.hypot(pos[0] - p.pos[0], pos[1] - p.pos[1], pos[2] - p.pos[2]) : 0;
 }
 function finish(state) {
   mode = 'over'; stopEngine();
@@ -295,9 +328,9 @@ addEventListener('pointerdown', unlockAudio);
 addEventListener('keydown', unlockAudio);
 function drawMenu(now) {
   const t = now / 1000, both = $('#lobby').classList.contains('active');
-  const jets = both ? [['vajra', -5], ['delta', 5]] : [[plane, narrow() ? 0 : -4.6]];
+  const jets = both ? [[plane, -5, planeColor], [friendPlane, 5, friendColor]] : [[plane, narrow() ? 0 : -4.6, planeColor]];
   renderer.render({
-    objects: jets.map(([mesh, x]) => ({ mesh, pos: [x, Math.sin(t + x) * .3, 0], rot: [0, .6, Math.sin(t * .7 + x) * .18], scale: 1, vapor: { load: .5, boost: 0 } })),
+    objects: jets.map(([mesh, x, color]) => ({ mesh, tint: rgb(color), pos: [x, Math.sin(t + x) * .3, 0], rot: [0, .6, Math.sin(t * .7 + x) * .18], scale: 1, vapor: { load: .5, boost: 0 } })),
     particles: [], travelled: 400 + t * 25, time: t,
     eye: [Math.sin(t * .25) * 3, 3.5, both ? 20 : 13], target: [0, narrow() ? -3 : 0, 0],
   });
@@ -324,7 +357,8 @@ function loop(now) {
   if (role === 'host' && friend && now - lastNet > 50) { lastNet = now; send(conn, { type: 'snap', state, events }); events = []; }
   if (!state) return;
   frameDt = mode === 'paused' ? 0 : dt;
-  if (mode === 'playing') { fx.trails(state); fx.update(dt); engineLoad(Math.abs(input.x) * .5 + Math.max(0, input.y)); }
+  if (mode === 'playing') { fx.trails(state); fx.update(dt); const own = state.players[me] || state.players[0];
+    engineLoad(Math.min(1, Math.abs(input.x) * .5 + Math.max(0, input.y)), own.boosting, state.speed); }
   paint(state, now);
 }
 
@@ -336,7 +370,7 @@ function paint(state, now) {
     if (q.down) continue;
     const load = Math.min(1, Math.abs(q.rot[2]) / .85 * .7 + Math.abs(q.rot[0]) / .28 * .6); // how hard it is turning
     const rot = q.roll ? [q.rot[0], q.rot[1], q.rot[2] - q.rollDir * (1 - q.roll) * Math.PI * 2] : q.rot;
-    objects.push({ mesh: q.plane, pos: q.pos, rot, scale: 1, vapor: { load, boost: q.boosting ? 1.3 : Math.max(0, q.rot[0] / .28 - .25) * 1.3 } });
+    objects.push({ mesh: q.plane, tint: rgb((role === 'guest' ? q.index === 0 : q.index === 1) ? friendColor : planeColor), pos: q.pos, rot, scale: 1, vapor: { load, boost: q.boosting ? 1.3 : Math.max(0, q.rot[0] / .28 - .25) * 1.3 } });
     if (q.gear) objects.push({ mesh: 'gear', pos: q.pos, rot, scale: 1 });
   }
   for (const e of state.enemies) objects.push({ mesh: 'enemy', pos: e.pos, rot: e.rot, scale: 1.15 });
@@ -440,6 +474,8 @@ async function boot() {
   try {
     await progress(20, 'Engine start');
     renderer = createRenderer($('#game-canvas'), preset);
+    prepareAudio();
+    await progress(40, 'Sound tayyar');
     await progress(55, 'Duniya ban rahi hai');
     renderer.resetTerrain(0);
     await progress(75, 'Jets tayyar');
@@ -452,7 +488,9 @@ async function boot() {
     last = performance.now();
     requestAnimationFrame(loop);
     $('#loading').hidden = true;
-    if (!matchMedia('(pointer:coarse)').matches && !remoteConn) openPair(); // single player: QR straight away
+    if (!matchMedia('(pointer:coarse)').matches && !remoteConn && !new URLSearchParams(location.search).has('room')) openPair();
+    const room = new URLSearchParams(location.search).get('room');
+    if (room) { $('#join-code').value = room.toUpperCase(); showPage('lobby'); $('#join-room').click(); history.replaceState({}, '', location.pathname); }
   } catch (e) { $('#loading-status').textContent = 'GRAPHICS ERROR: ' + e.message; }
 }
 boot();

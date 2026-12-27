@@ -164,7 +164,7 @@ export function createGame(planes, emit) {
     p.pos[0] = clamp(p.pos[0], -half, half);
     p.pos[1] = clamp(y + input.y * MOVE_Y * dt, floor, ceiling);
     if (p.pos[1] > REST + .05 || g.travelled < GOAL - 60) return;
-    if (input.gear) { p.landed = true; emit('hit', {}); return; }
+    if (input.gear) { p.landed = true; emit('land', {}); return; }
     p.health = 0; p.down = 99; // wheels up: crash
     emit('playerHit', { p: p.index, pos: [...p.pos] });
     emit('explode', { pos: [...p.pos], big: 1.8 });

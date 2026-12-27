@@ -1,36 +1,37 @@
-# JETSTRIKE — 3D Jet Fighter
+# BJET — 3D Jet Fighter
 
-Single player, 2 player (co-op) aur phone remote. Koi build step nahi: files jaisi hain waisi hi chalti hain.
+A browser-based 3D jet combat game with single-player, two-player co-op and phone remote controls.
 
-## GitHub par chalana
-1. Is folder ke **andar ki saari files** repo ke root mein upload karo (`index.html` sabse upar dikhna chahiye).
-2. Settings → Pages → Source: **Deploy from a branch** → `main` / `(root)` → Save.
-3. 1–2 minute baad Pages wala link kholo.
+## Run locally
+1. Extract this folder.
+2. Open it with a local static server (ES modules do not run reliably from `file://`). For example: `python -m http.server 8000`
+3. Visit `http://localhost:8000`. For phone pairing / two-player rooms, deploy over HTTPS (GitHub Pages works).
 
 ## Controls
-- WASD / Arrows: udana, Space: gun, M: missile, F: flare
-- Shift: boost, G: gear, C: camera, Q/E: barrel roll
+- WASD / Arrow keys: steer; Space: gun; M: missile; F: flare
+- Shift: boost; G: landing gear; C: camera; Q/E: barrel roll
 
-## Takeoff aur landing
-- **Takeoff:** jet runway se speed pakadta hai; UP dabao aur udo.
-- **Landing:** aakhri 700 m mein dushman hat jaate hain. **Gear down** (G / wheel button) karo, jet runway par utar kar rukega. Bina gear ke utre to crash.
+## Fighter customization
+Choose one of three existing airframes — VAJRA stealth, FALCON twin-tail, or RAPTOR delta — and select a paint color. In two-player mode each pilot selects their own design and color; the selected loadouts are exchanged over the room connection and rendered independently.
+
+## Two-player QR invite
+1. Host selects **2 Players** and presses **CREATE ROOM**.
+2. The host shares the room QR code or room code.
+3. The second player scans the QR code; the game opens and joins the room automatically. The second player can still change their jet and paint color before launch.
+4. Host presses **LAUNCH**.
+
+Both players need internet access and the site must be served over HTTPS for remote devices. PeerJS is loaded from jsDelivr.
 
 ## Phone remote
-Single player ke liye game load hote hi QR dikhta hai (ya menu mein **Connect phone**). Scan karo.
+Use **Connect phone** to display the separate phone-control QR code. Scan it on a phone to open `remote.html`.
 
-- Menu: joystick se option chuno, **FIRE** = OK, **MISSILE** = back
-- **▼** button: game start / pause
-
-## Physics
-Paani ya pahad se takkar par armor ghatta hai aur jet upar uchhalta hai. `PULL UP!` dikhe to upar udo.
-
-## 2 player
-Dono ye hi link kholein. Ek CREATE ROOM kare, doosra code daal kar JOIN kare, phir host LAUNCH dabaye.
+## Graphics architecture
+The project already contains a custom WebGL2 renderer, procedural terrain chunks, instanced environment geometry, volumetric effects and custom-built jet meshes. This update preserves that renderer instead of introducing a second Three.js scene graph that would duplicate rendering and risk breaking the existing game.
 
 ## Files
-| Path | Kaam |
-| --- | --- |
-| `index.html`, `src/main.js` | Game, menu, 2 player |
-| `remote.html`, `src/remote.js`, `src/assets/` | Phone remote |
-| `src/game.js` | Game rules |
-| `src/render.js`, `src/gfx/`, `src/models.js`, `src/world.js`, `src/scatter.js` | Graphics |
+- `index.html` — game shell, lightweight vector branding and favicon
+- `src/main.js` — menus, room networking, loadouts, game loop
+- `src/render.js`, `src/gfx/` — WebGL2 rendering pipeline
+- `src/models.js` — fighter and weapon geometry
+- `src/world.js`, `src/scatter.js` — procedural terrain and environment
+- `remote.html`, `src/remote.js` — phone remote
