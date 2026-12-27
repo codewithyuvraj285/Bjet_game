@@ -4,22 +4,23 @@ import { createRenderer } from './render.js';
 import { createGame, steer, SPEED, COUNTDOWN } from './game.js';
 import { createFx } from './fx.js';
 import { GOAL, REST } from './world.js';
-import { play, prepareAudio, unlockAudio, startEngine, engineLoad, stopEngine } from './audio.js';
+import { play, prepareAudio, unlockAudio, audioBlocked, startEngine, engineLoad, stopEngine } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 const makeCode = () => Math.random().toString(36).slice(2, 7).toUpperCase();
 const PLANES = ['vajra', 'player', 'delta'], PLANE_NAMES = { vajra: 'VAJRA (stealth)', player: 'FALCON (twin tail)', delta: 'RAPTOR-D (delta)' };
 const keys = {};
 const NONE = { x: 0, y: 0, fire: false, missile: false, flare: false, boost: false, gear: false, roll: 0, throttle: .5 };
-let view3 = 0, keyGear = false;
-const phone = { ...NONE, at: 0 };
+// one seat per local pilot: the phone paired to it, camera and keyboard gear
+const seats = [0, 1].map(() => ({ peer: null, conn: null, input: { ...NONE, at: 0 }, camera: 0, gear: false, ready: false, holdFire: false, shake: 0 }));
+const COLORS = ['#16bce8', '#e85d37', '#41d16a', '#f4c430', '#b05cff', '#ff5fa2', '#f2f5f8', '#3b4654'];
+const hex = (c, fallback) => (/^#[0-9a-f]{6}$/i.test(c) ? c : fallback);
 
 let renderer, mode = 'menu', role = 'solo', plane = 'vajra', planeColor = '#16bce8', friendColor = '#e85d37';
 let game, fx = createFx(), me = 0;
 let snap, snapAt = 0, mine;                    // guest only
 let peer, conn, friend, friendPlane = 'delta', friendInput = { ...NONE, at: 0 };
 let events = [], frameDt = 0, lastNet = 0, lastHud = 0, last = performance.now(), frames = 0, spent = 0;
-let remotePeer, remoteConn;
 
 const send = (c, m) => { if (c?.open) c.send(m); };
 function showPage(id) {
@@ -33,18 +34,31 @@ function overlay(id) {
 const lobbyText = (t) => { $('#lobby-message').textContent = t; };
 
 // ---------- menu ----------
-function choosePlane(p) {
-  plane = PLANES.includes(p) ? p : 'vajra';
-  $('#plane-btn').textContent = '✈ PLANE: ' + PLANE_NAMES[plane];
-  const select = $('#plane-select'); if (select) select.value = plane; const lobbySelect = $('#lobby-plane-select'); if (lobbySelect) lobbySelect.value = plane;
+const rgb = (c) => { const n = parseInt(String(c).slice(1), 16); return Number.isFinite(n) ? [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255] : [1, 1, 1]; };
+const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
+const load = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+plane = PLANES.includes(load('bjet-plane1')) ? load('bjet-plane1') : plane;
+planeColor = hex(load('bjet-color1'), planeColor);
+friendPlane = PLANES.includes(load('bjet-plane2')) ? load('bjet-plane2') : friendPlane;
+friendColor = hex(load('bjet-color2'), friendColor);
+const loadout = (seat) => (seat ? { plane: friendPlane, color: friendColor } : { plane, color: planeColor });
+function setLoadout(seat, p, c) {
+  const old = loadout(seat), next = { plane: PLANES.includes(p) ? p : old.plane, color: hex(c, old.color) };
+  if (seat) { friendPlane = next.plane; friendColor = next.color; } else { plane = next.plane; planeColor = next.color; }
+  save('bjet-plane' + (seat + 1), next.plane); save('bjet-color' + (seat + 1), next.color);
   updateLoadout();
-  send(conn, { type: 'custom', plane, color: planeColor });
+  if (!seat) send(conn, { type: 'custom', plane, color: planeColor });
 }
-const rgb = (hex) => { const n = parseInt(String(hex).replace('#',''), 16); return Number.isFinite(n) ? [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255] : [1,1,1]; };
 function updateLoadout() {
-  const label = (p,c) => `${PLANE_NAMES[p] || p} · ${String(c).toUpperCase()}`;
+  const label = (p, c) => `${PLANE_NAMES[p] || p} · ${String(c).toUpperCase()}`;
   $('#plane-select').value = $('#lobby-plane-select').value = plane;
   $('#paint-color').value = $('#lobby-paint-color').value = planeColor;
+  document.querySelectorAll('[data-seat]').forEach((card) => {
+    const { plane: p, color } = loadout(Number(card.dataset.seat));
+    card.style.setProperty('--paint', color);
+    card.querySelector('select').value = p;
+    card.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('on', b.dataset.color === color));
+  });
   if (role === 'guest') {
     $('#host-loadout').textContent = label(friendPlane, friendColor);
     $('#guest-loadout').textContent = label(plane, planeColor);
@@ -53,20 +67,49 @@ function updateLoadout() {
     $('#guest-loadout').textContent = friend ? label(friendPlane, friendColor) : 'WAITING FOR PILOT';
   }
 }
-$('#plane-select').onchange = (e) => choosePlane(e.target.value);
-const changeColor = (color) => { planeColor = color; $('#paint-color').value = color; $('#lobby-paint-color').value = color; updateLoadout(); send(conn, { type: 'custom', plane, color: planeColor }); };
-$('#paint-color').oninput = (e) => changeColor(e.target.value);
-$('#lobby-plane-select').onchange = (e) => choosePlane(e.target.value);
-$('#lobby-paint-color').oninput = (e) => changeColor(e.target.value);
+document.querySelectorAll('[data-seat]').forEach((card) => {
+  const seat = Number(card.dataset.seat);
+  card.querySelector('select').onchange = (e) => setLoadout(seat, e.target.value);
+  for (const color of COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'swatch'; b.dataset.color = color; b.style.background = color; b.setAttribute('aria-label', 'Colour ' + color);
+    b.onclick = () => setLoadout(seat, null, color);
+    card.querySelector('.swatches').append(b);
+  }
+});
+$('#plane-select').onchange = $('#lobby-plane-select').onchange = (e) => setLoadout(0, e.target.value);
+$('#paint-color').oninput = $('#lobby-paint-color').oninput = (e) => setLoadout(0, null, e.target.value);
 
 function toMenu(message = '') {
-  mode = 'menu'; stopEngine(); overlay();
+  mode = 'menu'; if (role === 'split') role = 'solo'; stopEngine(); overlay();
   showPage('home'); $('#notice').textContent = message;
 }
-$('#plane-btn').onclick = () => choosePlane(PLANES[(PLANES.indexOf(plane) + 1) % PLANES.length]);
 updateLoadout();
 $('#solo-btn').onclick = () => { leaveRoom(); begin('solo'); };
-$('#duo-btn').onclick = () => { unlockAudio(); leaveRoom(); showPage('lobby'); lobbyText('Ek player CREATE kare, doosra code daal kar JOIN kare.'); };
+$('#duo-btn').onclick = () => openSplit();
+
+// ---------- split screen: two jets on one screen, one phone each ----------
+const inSplit = () => mode === 'menu' && $('#split').classList.contains('active');
+function openSplit() {
+  unlockAudio(); leaveRoom(); closePair(); showPage('split');
+  seats.forEach((s) => { s.ready = false; });
+  startRemote(0); startRemote(1); splitStatus();
+}
+function splitStatus() {
+  seats.forEach((s, i) => {
+    const on = !!s.conn?.open;
+    $(`#status-${i}`).textContent = !on ? 'Phone se QR scan karo (ya keyboard)' : s.ready ? 'READY ✓' : 'Phone connected — jet chuno, READY dabao';
+    $(`#qr-${i}`).classList.toggle('joined', on);
+  });
+}
+// both phones ready -> take off
+function checkReady() {
+  splitStatus();
+  if (inSplit() && seats.every((s) => s.conn?.open && s.ready)) begin('split');
+}
+$('#split-start').onclick = () => begin('split');
+$('#split-back').onclick = () => toMenu();
+$('#online-btn').onclick = () => { unlockAudio(); leaveRoom(); showPage('lobby'); lobbyText('Ek player CREATE kare, doosra code daal kar JOIN kare.'); };
 
 // ---------- 2 player room ----------
 function leaveRoom() {
@@ -156,19 +199,28 @@ const closePair = () => { $('#pair-panel').hidden = true; };
 function openPair() {
   if (location.protocol === 'file:') { $('#notice').textContent = 'Phone remote ke liye game ko online (GitHub Pages) se kholo.'; return; }
   $('#pair-panel').hidden = false;
-  startRemote();
+  startRemote(0);
 }
-function startRemote() {
-  if (location.protocol === 'file:' || (remotePeer && !remotePeer.destroyed)) return;
+let baseCode;
+function pairCode() {
+  if (baseCode) return baseCode;
   // same code after a page refresh, so a paired phone reconnects by itself
-  let code;
-  try { code = sessionStorage.getItem('jetstrike-rc'); } catch { /* storage blocked */ }
-  code ||= makeCode();
-  try { sessionStorage.setItem('jetstrike-rc', code); } catch { /* storage blocked */ }
+  try { baseCode = sessionStorage.getItem('jetstrike-rc'); } catch { /* storage blocked */ }
+  baseCode ||= makeCode();
+  try { sessionStorage.setItem('jetstrike-rc', baseCode); } catch { /* storage blocked */ }
+  return baseCode;
+}
+function startRemote(i) {
+  const seat = seats[i];
+  if (location.protocol === 'file:' || (seat.peer && !seat.peer.destroyed)) return;
+  const code = pairCode() + (i ? '2' : '');
   const url = new URL('remote.html#' + code, location.href).href;
-  remoteStatus('REMOTE: CREATING…');
-  const p = remotePeer = new Peer('jetstrike-rc-' + code);
+  if (!i) remoteStatus('REMOTE: CREATING…');
+  const p = seat.peer = new Peer('jetstrike-rc-' + code);
   p.on('open', () => {
+    drawQR(url, `qr-${i}`);
+    $(`#code-${i}`).textContent = code;
+    if (i) return;
     $('#remote-code').textContent = code;
     $('#remote-link').textContent = $('#remote-link').href = url;
     drawQR(url);
@@ -176,43 +228,50 @@ function startRemote() {
     $('#pair-message').textContent = 'Phone ke camera se QR scan karo';
   });
   p.on('connection', (c) => {
-    remoteConn?.close(); remoteConn = c;
-    c.on('open', () => { remoteStatus('PHONE REMOTE ✓'); closePair(); });
-    c.on('data', (d) => {
-      if (remoteConn !== c) return;
-      if (d.type === 'ctl') Object.assign(phone, clean(d), { at: performance.now() });
-      else if (d.type === 'pause') togglePause();
-      else if (d.type === 'camera') view3 = (view3 + 1) % 3;
-      else if (d.type === 'plane') { if (mode === 'menu') $('#plane-btn').click(); }
-      else if (d.type === 'duo') { if (mode === 'menu' && role === 'solo') $('#duo-btn').click(); }
-      else if (d.type === 'start') {
-        if (role === 'guest') return;
-        closePair();
-        if (mode === 'over') begin(role);
-        else if (mode === 'menu') { if (role === 'host' && friend) begin('host'); else if (role === 'solo') begin('solo'); }
-      }
-    });
-    c.on('close', () => { if (remoteConn === c) remoteStatus('REMOTE: PHONE DISCONNECTED'); });
+    seat.conn?.close(); seat.conn = c;
+    c.on('open', () => { if (!i) { remoteStatus('PHONE REMOTE ✓'); closePair(); } splitStatus(); });
+    c.on('data', (d) => { if (seat.conn === c) onPhone(i, d); });
+    c.on('close', () => { if (seat.conn !== c) return; seat.ready = false; if (!i) remoteStatus('REMOTE: PHONE DISCONNECTED'); splitStatus(); });
   });
   p.on('error', (e) => {
-    remoteStatus('REMOTE ERROR: ' + e.type); $('#pair-message').textContent = 'QR nahi bana (' + e.type + '). × dabakar PHONE REMOTE phir dabao.'; p.destroy();
-    if (e.type === 'unavailable-id') { try { sessionStorage.removeItem('jetstrike-rc'); } catch { /* storage blocked */ } }
+    if (!i) { remoteStatus('REMOTE ERROR: ' + e.type); $('#pair-message').textContent = 'QR nahi bana (' + e.type + '). × dabakar Connect phone phir dabao.'; }
+    $(`#status-${i}`).textContent = 'QR error: ' + e.type + '. Back dabakar dobara kholo.';
+    p.destroy();
+    if (e.type === 'unavailable-id') { baseCode = null; try { sessionStorage.removeItem('jetstrike-rc'); } catch { /* storage blocked */ } }
   });
-};
+}
+// a message from the phone in seat i
+function onPhone(i, d) {
+  const seat = seats[i];
+  if (d.type === 'ctl') Object.assign(seat.input, clean(d), { at: performance.now() });
+  else if (d.type === 'pause') togglePause();
+  else if (d.type === 'camera') seat.camera = (seat.camera + 1) % 3;
+  else if (d.type === 'pick') { if (mode === 'menu') { setLoadout(i, d.plane, d.color); seat.ready = false; splitStatus(); } }
+  else if (d.type === 'ready') { if (inSplit()) { seat.ready = !seat.ready; checkReady(); } }
+  else if (d.type === 'start') {
+    if (role === 'guest' || (i && role !== 'split' && !inSplit())) return;
+    closePair();
+    if (mode === 'over') begin(role);
+    else if (mode === 'menu') { if (inSplit()) begin('split'); else if (role === 'host' && friend) begin('host'); else if (role === 'solo') begin('solo'); }
+  }
+}
 $('#remote-btn').onclick = () => { unlockAudio(); openPair(); };
 $('#close-pair').onclick = closePair;
 $('#copy-remote').onclick = () => navigator.clipboard?.writeText($('#remote-link').href);
-const buzz = (ms) => { send(remoteConn, { type: 'buzz', ms }); navigator.vibrate?.(ms); };
+const buzz = (ms, i = 0) => { send(seats[i]?.conn, { type: 'buzz', ms }); navigator.vibrate?.(ms); };
 
 // ---------- game flow ----------
 function begin(as) {
   unlockAudio();
   if (!renderer) return;
   role = as; me = as === 'guest' ? 1 : 0; mode = 'playing';
-  fx = createFx(); events = []; snap = null; keyGear = false; friendInput = { ...NONE, at: 0 };
+  fx = createFx(); events = []; snap = null; friendInput = { ...NONE, at: 0 };
+  // a FIRE press that started the game must not also shoot
+  seats.forEach((s) => { s.gear = false; s.shake = 0; s.ready = false; s.holdFire = s.input.fire; });
+  Object.keys(keys).forEach((k) => { keys[k] = false; });
   renderer.resetTerrain(0);
   if (as !== 'guest') {
-    game = createGame(as === 'host' ? [plane, friendPlane] : [plane], (name, data) => {
+    game = createGame(as === 'solo' ? [plane] : [plane, friendPlane], (name, data) => {
       react(name, data);
       if (role === 'host') events.push([name, data]);
     });
@@ -220,25 +279,34 @@ function begin(as) {
   }
   $('#net-status').textContent = as === 'solo' ? 'SINGLE PLAYER' : as === 'host' ? '2 PLAYER · HOST' : '2 PLAYER · WINGMAN';
   $('#friend-card').hidden = as === 'solo';
+  $('#game').classList.toggle('split', as === 'split');
+  $('#split-hud').hidden = as !== 'split';
+  if (as === 'split') { $('#tag').hidden = $('#lock').hidden = $('#down').hidden = $('#warning').hidden = $('#objective').hidden = true; $('#flash').style.opacity = 0; }
   $('#result-retry').hidden = as === 'guest';
   overlay(); showPage('game'); startEngine();
 }
 // sound, shake and vibration for one game event
 function react(name, data) {
-  const own = data.p === me;
+  const split = role === 'split';
+  const own = split ? data.p !== undefined : data.p === me;
+  const seat = split ? data.p : 0;
+  const jolt = (amount) => { if (seats[seat]) seats[seat].shake = amount; };
   if (name === 'splash') {
     fx.splash(data.pos);
-    if (own) { play('splash'); fx.shake = .8; buzz(200); }
+    if (own) { play('splash'); jolt(.8); buzz(200, seat); }
   } else if (name === 'explode') {
     fx.explode(data.pos, data.big);
-    if (!data.quiet) play('explode', distanceTo(data.pos));
-    if (data.kill) { fx.shake = Math.max(fx.shake, .45); buzz(90); }
+    if (!data.quiet) play('explode', split ? 25 : distanceTo(data.pos));
+    if (data.kill) { fx.shake = Math.max(fx.shake, .45); buzz(90, 0); if (split) buzz(90, 1); }
   } else if (name === 'playerHit') {
     fx.explode([data.pos[0], data.pos[1], -1], .28);
-    if (own) { play('hit'); play('explode', 30); fx.shake = 1; buzz(250); }
-  } else if (name === 'warn' || name === 'lock') { if (own) { play(name); if (name === 'warn') buzz(60); } }
-  else if (name === 'missile') play(name, data.p === undefined ? 90 : own ? 0 : 25); // enemy launches sound far away
-  else play(name, own || data.p === undefined ? 0 : 25);
+    if (own) { play('hit'); play('explode', 30); jolt(1); buzz(250, seat); }
+  } else if (name === 'warn' || name === 'lock') { if (own) { play(name); if (name === 'warn') buzz(60, seat); } }
+  else {
+    if (name === 'missile') play(name, data.p === undefined ? 90 : own ? 0 : 25); // enemy launches sound far away
+    else play(name, own || data.p === undefined ? 0 : 25);
+    if (own && (name === 'missile' || name === 'flare')) buzz(45, seat);
+  }
 }
 function distanceTo(pos) {
   const p = (role === 'guest' ? snap : game)?.players[me];
@@ -248,6 +316,11 @@ function finish(state) {
   mode = 'over'; stopEngine();
   $('#result-title').textContent = state.over[0];
   $('#result-copy').textContent = `${state.over[1]} Kills: ${state.kills}  Score: ${state.score}` + (role === 'guest' ? ' — host RETRY dabaye.' : '');
+  if (role === 'split') {
+    const [a, b] = game.players;
+    const winner = a.score === b.score ? 'DRAW!' : `PLAYER ${a.score > b.score ? 1 : 2} WINS!`;
+    $('#result-copy').textContent = `${winner}  P1: ${a.score} (${a.kills} kills)  ·  P2: ${b.score} (${b.kills} kills)`;
+  }
   overlay('result');
 }
 function setPaused(value) {
@@ -266,18 +339,30 @@ $('#menu-btn').onclick = quit;
 $('#result-menu').onclick = quit;
 $('#result-retry').onclick = () => begin(role === 'host' && !friend ? 'solo' : role);
 
-function controls() {
+// keyboard + the phone of one seat
+const KEYMAPS = {
+  solo: { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'], fire: ['Space'], missile: ['KeyM'], flare: ['KeyF'], boost: ['ShiftLeft', 'ShiftRight'], rollL: ['KeyQ'], rollR: ['KeyE'], gear: ['KeyG'] },
+  split: [
+    { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], fire: ['Space'], missile: ['KeyE'], flare: ['KeyF'], boost: ['ShiftLeft'], rollL: ['KeyQ'], rollR: ['KeyR'], gear: ['KeyG'] },
+    { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], fire: ['Enter'], missile: ['Slash'], flare: ['Period'], boost: ['ShiftRight'], rollL: ['Comma'], rollR: ['Quote'], gear: ['KeyL'] },
+  ],
+};
+const keymap = (i) => (role === 'split' ? KEYMAPS.split[i] : KEYMAPS.solo);
+function controls(i = 0) {
+  const seat = seats[i], phone = seat.input, map = keymap(i);
   const live = performance.now() - phone.at < 500; // ignore stale phone input
+  const key = (name) => map[name].some((k) => keys[k]);
   const axis = (pos, neg, analog) => Math.max(-1, Math.min(1, (pos ? 1 : 0) - (neg ? 1 : 0) + (live ? analog : 0)));
+  if (!phone.fire) seat.holdFire = false;
   return {
-    x: axis(keys.ArrowRight || keys.KeyD, keys.ArrowLeft || keys.KeyA, phone.x),
-    y: axis(keys.ArrowUp || keys.KeyW, keys.ArrowDown || keys.KeyS, phone.y),
-    fire: !!(keys.Space || (live && phone.fire)),
-    missile: !!(keys.KeyM || (live && phone.missile)),
-    flare: !!(keys.KeyF || (live && phone.flare)),
-    boost: !!(keys.ShiftLeft || keys.ShiftRight || (live && phone.boost)),
-    gear: keyGear || (live && phone.gear),
-    roll: keys.KeyQ ? -1 : keys.KeyE ? 1 : live ? phone.roll : 0,
+    x: axis(key('right'), key('left'), phone.x),
+    y: axis(key('up'), key('down'), phone.y),
+    fire: !!(key('fire') || (live && phone.fire && !seat.holdFire)),
+    missile: !!(key('missile') || (live && phone.missile)),
+    flare: !!(key('flare') || (live && phone.flare)),
+    boost: !!(key('boost') || (live && phone.boost)),
+    gear: seat.gear || (live && phone.gear),
+    roll: key('rollL') ? -1 : key('rollR') ? 1 : live ? phone.roll : 0,
     throttle: live ? phone.throttle : .5,
   };
 }
@@ -285,8 +370,9 @@ function controls() {
 // phone joystick moves the highlight in any menu, FIRE = OK, MISSILE = back
 let focus = 0, menuBox = null, navAt = 0, fireWas = true, backWas = true;
 function remoteMenu(now) {
+  const phone = seats[0].input;
   const live = now - phone.at < 500;
-  const box = mode === 'playing' || !live ? null : pairing() ? $('#pair-panel') : document.querySelector('.overlay.show') || document.querySelector('.page.active');
+  const box = mode === 'playing' || inSplit() || !live ? null : pairing() ? $('#pair-panel') : document.querySelector('.overlay.show') || document.querySelector('.page.active');
   const list = box ? [...box.querySelectorAll('button')].filter((b) => b.getClientRects().length) : [];
   if (box !== menuBox) { menuBox = box; focus = 0; fireWas = backWas = true; }
   const step = phone.x > .5 || phone.y < -.5 ? 1 : phone.x < -.5 || phone.y > .5 ? -1 : 0;
@@ -328,11 +414,11 @@ addEventListener('pointerdown', unlockAudio);
 addEventListener('keydown', unlockAudio);
 function drawMenu(now) {
   const t = now / 1000, both = $('#lobby').classList.contains('active');
-  const jets = both ? [[plane, -5, planeColor], [friendPlane, 5, friendColor]] : [[plane, narrow() ? 0 : -4.6, planeColor]];
+  const jets = both || $('#split').classList.contains('active') ? [[plane, -5, planeColor], [friendPlane, 5, friendColor]] : [[plane, narrow() ? 0 : -4.6, planeColor]];
   renderer.render({
     objects: jets.map(([mesh, x, color]) => ({ mesh, tint: rgb(color), pos: [x, Math.sin(t + x) * .3, 0], rot: [0, .6, Math.sin(t * .7 + x) * .18], scale: 1, vapor: { load: .5, boost: 0 } })),
     particles: [], travelled: 400 + t * 25, time: t,
-    eye: [Math.sin(t * .25) * 3, 3.5, both ? 20 : 13], target: [0, narrow() ? -3 : 0, 0],
+    eye: [Math.sin(t * .25) * 3, 3.5, both || $('#split').classList.contains('active') ? 20 : 13], target: [0, narrow() ? -3 : 0, 0],
   });
 }
 
@@ -345,9 +431,9 @@ function loop(now) {
   frames++; spent += dt;
   if (frames === 90) { if (spent / frames > 1 / 34) renderer.slowDown(); frames = spent = 0; }
 
-  const input = controls();
+  const input = controls(0);
   if (role !== 'guest' && mode === 'playing') {
-    const other = friend && performance.now() - friendInput.at < 1000 ? friendInput : NONE;
+    const other = role === 'split' ? controls(1) : friend && performance.now() - friendInput.at < 1000 ? friendInput : NONE;
     game.step(dt, [input, other]);
     if (role === 'host' && !friend && game.players[1]) game.players.length = 1; // wingman left
     if (game.over) finish(game);
@@ -357,54 +443,82 @@ function loop(now) {
   if (role === 'host' && friend && now - lastNet > 50) { lastNet = now; send(conn, { type: 'snap', state, events }); events = []; }
   if (!state) return;
   frameDt = mode === 'paused' ? 0 : dt;
-  if (mode === 'playing') { fx.trails(state); fx.update(dt); const own = state.players[me] || state.players[0];
-    engineLoad(Math.min(1, Math.abs(input.x) * .5 + Math.max(0, input.y)), own.boosting, state.speed); }
+  seats.forEach((s) => { s.shake = Math.max(0, s.shake - dt * 2.2); });
+  if (mode === 'playing') {
+    fx.trails(state); fx.update(dt);
+    const own = state.players[me] || state.players[0];
+    engineLoad(Math.min(1, Math.abs(input.x) * .5 + Math.max(0, input.y)), own.boosting, state.speed);
+  }
   paint(state, now);
 }
 
-function paint(state, now) {
-  const p = state.players[me] || state.players[0], friendP = state.players[1 - me];
-  const shake = mode === 'playing' ? fx.shake * .9 : 0, jitter = () => (Math.random() - .5) * shake;
+function sceneObjects(state) {
   const objects = [];
   for (const q of state.players) {
     if (q.down) continue;
     const load = Math.min(1, Math.abs(q.rot[2]) / .85 * .7 + Math.abs(q.rot[0]) / .28 * .6); // how hard it is turning
     const rot = q.roll ? [q.rot[0], q.rot[1], q.rot[2] - q.rollDir * (1 - q.roll) * Math.PI * 2] : q.rot;
-    objects.push({ mesh: q.plane, tint: rgb((role === 'guest' ? q.index === 0 : q.index === 1) ? friendColor : planeColor), pos: q.pos, rot, scale: 1, vapor: { load, boost: q.boosting ? 1.3 : Math.max(0, q.rot[0] / .28 - .25) * 1.3 } });
+    const color = (role === 'guest' ? q.index === 0 : q.index === 1) ? friendColor : planeColor;
+    objects.push({ mesh: q.plane, tint: rgb(color), pos: q.pos, rot, scale: 1, vapor: { load, boost: q.boosting ? 1.3 : Math.max(0, q.rot[0] / .28 - .25) * 1.3 } });
     if (q.gear) objects.push({ mesh: 'gear', pos: q.pos, rot, scale: 1 });
   }
   for (const e of state.enemies) objects.push({ mesh: 'enemy', pos: e.pos, rot: e.rot, scale: 1.15 });
   for (const m of state.missiles) objects.push({ mesh: 'missile', pos: m.pos, rot: m.rot, scale: 1.5 });
-  const cam = renderer.render({
-    objects, particles: fx.drain(), travelled: state.travelled, time: state.time,
-    dt: frameDt, damage: shake, wind: mode === 'over' ? 0 : 1,
-    // camera button: 0 chase, 1 far, 2 close
-    eye: [p.pos[0] * [.82, .7, .97][view3] + jitter(), p.pos[1] * [.9, .8, .98][view3] + [3.8, 8, 2.1][view3] + jitter(), [13, 23, 8.5][view3] + (narrow() ? 5 : 0) + (friendP ? 3 : 0)],
+  return objects;
+}
+// chase camera of one jet. camera button: 0 chase, 1 far, 2 close
+function chase(p, i, extra) {
+  const c = seats[i].camera, shake = mode === 'playing' ? (seats[i].shake + fx.shake) * .9 : 0, jitter = () => (Math.random() - .5) * shake;
+  return {
+    damage: shake,
+    eye: [p.pos[0] * [.82, .7, .97][c] + jitter(), p.pos[1] * [.9, .8, .98][c] + [3.8, 8, 2.1][c] + jitter(), [13, 23, 8.5][c] + extra],
     target: [p.pos[0] * .86, p.pos[1] * .92 + 1, -16],
-  });
+  };
+}
+const place = (cam, el, pos) => { const at = pos && renderer.project(cam, pos); el.hidden = !at; if (at) el.style.transform = `translate(${at[0]}px,${at[1]}px)`; };
 
-  const place = (el, pos) => { const at = pos && renderer.project(cam, pos); el.hidden = !at; if (at) el.style.transform = `translate(${at[0]}px,${at[1]}px)`; };
-  place($('#lock'), !p.down && state.enemies.find((e) => e.id === p.target)?.pos);
-  place($('#aim'), !p.down && [p.pos[0], p.pos[1], -45]);
-  place($('#tag'), friendP && !friendP.down && [friendP.pos[0], friendP.pos[1] + 2.4, friendP.pos[2]]);
-  const warn = p.warn && !p.down;
-  $('#warning').hidden = !warn;
+function paint(state, now) {
+  const split = role === 'split';
+  const p = state.players[me] || state.players[0], friendP = split ? null : state.players[1 - me];
+  const scene = { objects: sceneObjects(state), particles: fx.drain(), travelled: state.travelled, time: state.time, dt: frameDt, wind: mode === 'over' ? 0 : 1 };
+  if (split) scene.views = state.players.map((q, i) => chase(q, i, 2));
+  else Object.assign(scene, chase(p, 0, (narrow() ? 5 : 0) + (friendP ? 3 : 0)));
+  const cam = renderer.render(scene);
+
+  $('#sound-hint').hidden = !audioBlocked();
+  $('#score').textContent = state.score;
+  $('#distance').textContent = Math.max(0, Math.round(GOAL - state.travelled)) + ' M';
+  $('#progress').style.width = Math.min(100, state.travelled / GOAL * 100) + '%';
+  if (split) { state.players.forEach((q, i) => paintHalf(state, q, i, cam[i])); return; }
+
+  place(cam, $('#lock'), !p.down && state.enemies.find((e) => e.id === p.target)?.pos);
+  place(cam, $('#aim'), !p.down && [p.pos[0], p.pos[1], -45]);
+  place(cam, $('#tag'), friendP && !friendP.down && [friendP.pos[0], friendP.pos[1] + 2.4, friendP.pos[2]]);
+  $('#warning').hidden = !(p.warn && !p.down);
   $('#down').hidden = !p.down;
   if (p.down) $('#down').textContent = `JET DOWN — respawn in ${Math.ceil(p.down)}s`;
   const tip = hint(state, p);
   $('#objective').hidden = !tip;
   $('#objective').textContent = tip;
-  $('#flash').style.opacity = shake * .3;
+  $('#flash').style.opacity = scene.damage * .3;
   $('#health-fill').style.width = p.health + '%';
   $('#health-fill').style.background = p.health > 35 ? '' : '#ff4b3a';
   if (friendP) $('#friend-fill').style.width = friendP.health + '%';
   $('#ammo').textContent = p.ammo;
   $('#missiles').textContent = p.rockets;
   $('#flares').textContent = p.flares;
-  $('#score').textContent = state.score;
   $('#altitude').textContent = Math.max(0, Math.round((p.pos[1] - REST) * 146)) + ' FT';
-  $('#distance').textContent = Math.max(0, Math.round(GOAL - state.travelled)) + ' M';
-  $('#progress').style.width = Math.min(100, state.travelled / GOAL * 100) + '%';
+}
+function paintHalf(state, p, i, cam) {
+  const half = $('#split-hud').children[i], el = (name) => half.querySelector('.' + name);
+  half.style.setProperty('--paint', loadout(i).color);
+  el('h-score').textContent = p.score;
+  el('h-ammo').textContent = `${p.ammo} · ${p.rockets} · ${p.flares}`;
+  el('h-health').style.width = p.health + '%';
+  const tip = p.down ? `JET DOWN — ${p.down > 20 ? 'crash' : 'respawn ' + Math.ceil(p.down) + 's'}` : p.warn ? '⚠ MISSILE! FLARE' : hint(state, p);
+  el('h-tip').textContent = tip; el('h-tip').hidden = !tip;
+  place(cam, el('h-aim'), !p.down && [p.pos[0], p.pos[1], -45]);
+  place(cam, el('h-lock'), !p.down && state.enemies.find((e) => e.id === p.target)?.pos);
 }
 
 // what to do during takeoff and landing
@@ -417,28 +531,33 @@ function hint(state, p) {
   return state.phase === 'rollout' ? 'BRAKING…' : '';
 }
 
-// what the phone shows: works in the menu too, so its START button knows what to do
+// what each phone shows: works in the menu too, so its START button knows what to do
 function phoneHud(now) {
-  if (now - lastHud < 150 || !remoteConn?.open) return;
+  if (now - lastHud < 150) return;
   lastHud = now;
-  const m = { type: 'hud', mode, team: role === 'solo' ? 'Single player. 2 player ke liye PC par room banao.' : friend || role === 'guest' ? 'Wingman connected ✓' : 'Wingman ka intezaar. Room code: ' + $('#room-code').value };
-  const state = mode !== 'menu' && (role === 'guest' ? snap : game);
-  const p = state && state.players[me];
-  if (p) {
-    const warn = !p.down && state.missiles.some((x) => x.hostile && (role === 'guest' ? p.warn : x.target === p));
-    const blip = (o, missile) => [Math.round(o.pos[0] - p.pos[0]), Math.round(p.pos[2] - o.pos[2]), missile];
-    Object.assign(m, { tip: hint(state, p), health: p.health, ammo: p.ammo, rockets: p.rockets, flares: p.flares, energy: p.energy, score: state.score, warn,
-      blips: [...state.enemies.map((e) => blip(e, 0)), ...state.missiles.filter((x) => x.hostile).map((x) => blip(x, 1))] });
-  }
-  send(remoteConn, m);
+  seats.forEach((seat, i) => {
+    if (!seat.conn?.open) return;
+    const m = { type: 'hud', mode, seat: i + 1, lobby: inSplit(), ready: seat.ready, ...loadout(i) };
+    const state = mode !== 'menu' && (role === 'guest' ? snap : game);
+    const p = state && state.players[role === 'split' ? i : me];
+    if (p && (role === 'split' || !i)) {
+      const warn = !p.down && state.missiles.some((x) => x.hostile && (role === 'guest' ? p.warn : x.target === p));
+      const blip = (o, missile) => [Math.round(o.pos[0] - p.pos[0]), Math.round(p.pos[2] - o.pos[2]), missile];
+      Object.assign(m, { tip: hint(state, p), health: p.health, ammo: p.ammo, rockets: p.rockets, flares: p.flares, energy: p.energy, score: role === 'split' ? p.score : state.score, warn,
+        blips: [...state.enemies.map((e) => blip(e, 0)), ...state.missiles.filter((x) => x.hostile).map((x) => blip(x, 1))] });
+    }
+    send(seat.conn, m);
+  });
 }
 
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   keys[e.code] = true;
-  if (e.code === 'KeyG' && !e.repeat) keyGear = !keyGear;
-  if (e.code === 'KeyC' && !e.repeat) view3 = (view3 + 1) % 3;
-  if (mode !== 'menu' && (e.code === 'Space' || e.code.startsWith('Arrow'))) e.preventDefault();
+  if (!e.repeat && mode === 'playing') {
+    seats.forEach((s, i) => { if ((role === 'split' || !i) && keymap(i).gear.includes(e.code)) s.gear = !s.gear; });
+    if (e.code === 'KeyC') seats.forEach((s) => { s.camera = (s.camera + 1) % 3; });
+  }
+  if (mode === 'playing' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Slash' || e.code === 'Quote' || e.code.startsWith('Arrow'))) e.preventDefault();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => Object.keys(keys).forEach((k) => { keys[k] = false; }));
@@ -481,16 +600,19 @@ async function boot() {
     await progress(75, 'Jets tayyar');
     drawMenu(performance.now()); // first frame: uploads everything to the GPU
     await progress(90, 'Phone remote');
-    startRemote();
-    for (let i = 0; i < 40 && remotePeer && !remotePeer.open && !remotePeer.destroyed; i++) await wait(100);
+    startRemote(0);
+    for (let i = 0; i < 40 && seats[0].peer && !seats[0].peer.open && !seats[0].peer.destroyed; i++) await wait(100);
     await progress(100, 'Ready');
     await wait(250);
     last = performance.now();
     requestAnimationFrame(loop);
     $('#loading').hidden = true;
-    if (!matchMedia('(pointer:coarse)').matches && !remoteConn && !new URLSearchParams(location.search).has('room')) openPair();
+    if (!matchMedia('(pointer:coarse)').matches && !seats[0].conn && !new URLSearchParams(location.search).has('room')) openPair();
     const room = new URLSearchParams(location.search).get('room');
     if (room) { $('#join-code').value = room.toUpperCase(); showPage('lobby'); $('#join-room').click(); history.replaceState({}, '', location.pathname); }
   } catch (e) { $('#loading-status').textContent = 'GRAPHICS ERROR: ' + e.message; }
 }
 boot();
+
+// no key or button keeps focus, so SPACE / ENTER in a game never clicks the pause button
+document.addEventListener('click', (e) => e.target.closest('button')?.blur());

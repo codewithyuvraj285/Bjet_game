@@ -22,14 +22,13 @@
   <div class="start">
     <h1 class="brand">B<span>JET</span></h1>
     <p class="muted">Pahadon aur registan ke upar sky fight</p>
-    <div class="actions">
-      <button class="primary-btn" id="solo-btn">Single player</button>
-      <button class="secondary-btn" id="remote-btn">Connect phone</button>
-      <button class="secondary-btn" id="duo-btn">2 Players</button>
+    <div class="modes">
+      <button class="mode-card primary" id="solo-btn"><i>✈</i><b>Single player</b><small>Dushman jets se akele lado</small></button>
+      <button class="mode-card" id="duo-btn"><i>✈✈</i><b>2 Players</b><small>Ek screen, do jets, do phone</small></button>
+      <button class="mode-card" id="remote-btn"><i>📱</i><b>Connect phone</b><small>QR scan karke remote banao</small></button>
     </div>
     <div class="customizer"><div class="custom-head"><b>YOUR FIGHTER</b><span>PERSONALIZE</span></div><div class="custom-controls"><label>JET DESIGN<select id="plane-select"><option value="vajra">VAJRA · STEALTH</option><option value="player">FALCON · TWIN TAIL</option><option value="delta">RAPTOR · DELTA</option></select></label><label>PAINT COLOR<input id="paint-color" type="color" value="#16bce8" aria-label="Jet paint color"/></label></div></div>
     <div class="actions small">
-      <button class="secondary-btn" id="plane-btn">✈ PLANE: VAJRA (stealth)</button>
       <button class="secondary-btn" id="gfx-btn">GRAPHICS: HIGH</button>
     </div>
     <p class="net" id="remote-status">REMOTE OFF</p>
@@ -45,6 +44,35 @@
   <p>CODE: <b id="remote-code"></b></p>
   <a id="remote-link" target="_blank" rel="noopener"></a>
   <button class="secondary-btn" id="copy-remote">Copy link</button>
+</section>
+
+<section id="split" class="page">
+  <h2>2 PLAYERS · SPLIT SCREEN</h2>
+  <div class="pilots">
+    <div class="pilot" data-seat="0">
+      <h3>PLAYER 1</h3>
+      <canvas class="qr" id="qr-0" width="200" height="200"></canvas>
+      <p class="code">CODE: <b id="code-0">…</b></p>
+      <p class="status" id="status-0"></p>
+      <select aria-label="Player 1 jet"><option value="vajra">VAJRA · STEALTH</option><option value="player">FALCON · TWIN TAIL</option><option value="delta">RAPTOR · DELTA</option></select>
+      <div class="swatches"></div>
+      <p class="keys">WASD udana · Space gun · E missile · F flare · Shift boost · G gear</p>
+    </div>
+    <div class="pilot" data-seat="1">
+      <h3>PLAYER 2</h3>
+      <canvas class="qr" id="qr-1" width="200" height="200"></canvas>
+      <p class="code">CODE: <b id="code-1">…</b></p>
+      <p class="status" id="status-1"></p>
+      <select aria-label="Player 2 jet"><option value="vajra">VAJRA · STEALTH</option><option value="player">FALCON · TWIN TAIL</option><option value="delta">RAPTOR · DELTA</option></select>
+      <div class="swatches"></div>
+      <p class="keys">Arrows udana · Enter gun · / missile · . flare · R-Shift boost · L gear</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="secondary-btn" id="split-back">Back</button>
+    <button class="primary-btn" id="split-start">Take off</button>
+    <button class="secondary-btn" id="online-btn">Online room (alag PC)</button>
+  </div>
 </section>
 
 <section id="lobby" class="page">
@@ -78,6 +106,19 @@
       <div class="card"><div class="label">RUNWAY <span id="distance"></span></div><div class="bar"><i id="progress"></i></div><div class="label">ALT <span id="altitude"></span></div></div>
     </div>
   </div>
+  <div id="split-hud" hidden>
+    <div class="half">
+      <div class="h-card"><b>PLAYER 1</b><div class="bar"><i class="h-health"></i></div><span>SCORE <strong class="h-score">0</strong></span><span class="h-ammo"></span></div>
+      <div class="h-tip" hidden></div>
+      <div class="marker h-aim"></div><div class="marker h-lock" hidden></div>
+    </div>
+    <div class="half">
+      <div class="h-card"><b>PLAYER 2</b><div class="bar"><i class="h-health"></i></div><span>SCORE <strong class="h-score">0</strong></span><span class="h-ammo"></span></div>
+      <div class="h-tip" hidden></div>
+      <div class="marker h-aim"></div><div class="marker h-lock" hidden></div>
+    </div>
+  </div>
+  <div id="sound-hint" hidden>🔊 Sound ke liye is screen par ek click karo</div>
   <div class="touch left">
     <button data-key="ArrowUp" class="u">▲</button><button data-key="ArrowLeft" class="l">◀</button>
     <button data-key="ArrowRight" class="r">▶</button><button data-key="ArrowDown" class="d">▼</button>

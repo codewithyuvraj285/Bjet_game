@@ -99,7 +99,7 @@ export function createPost(gl) {
       pass(copy, out, { uTex: volume });
       gl.disable(gl.BLEND);
     },
-    run(cam, color, depth, volume, time, damage, canvasW, canvasH) {
+    run(cam, color, depth, volume, time, damage, canvasW, canvasH, offsetX = 0) {
       // where is the sun on screen?
       const s = [SUNV[0], SUNV[1], SUNV[2]], f = s[0] * cam.forward[0] + s[1] * cam.forward[1] + s[2] * cam.forward[2];
       const sx = s[0] * cam.right[0] + s[1] * cam.right[1] + s[2] * cam.right[2], sy = s[0] * cam.up[0] + s[1] * cam.up[1] + s[2] * cam.up[2];
@@ -124,7 +124,7 @@ export function createPost(gl) {
       pass(streak, st[1], { uTex: st[0].tex }, (u) => { gl.uniform1f(u('uStep'), px * 5); gl.uniform1f(u('uCut'), 0); });
       pass(streak, st[2], { uTex: st[1].tex }, (u) => { gl.uniform1f(u('uStep'), px * 17); gl.uniform1f(u('uCut'), 0); });
 
-      gl.useProgram(final.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvasW, canvasH);
+      gl.useProgram(final.p); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(offsetX, 0, canvasW, canvasH);
       final.textures({ uColor: color, uBloom: res.bloom[0].tex, uRays: res.rays[1].tex, uStreak: st[2].tex });
       gl.uniform2f(final.u('uSun'), ...uv); gl.uniform1f(final.u('uSunOn'), sunOn); gl.uniform1f(final.u('uTime'), time % 10);
       gl.uniform1f(final.u('uAspect'), cam.aspect); gl.uniform1f(final.u('uDamage'), damage);

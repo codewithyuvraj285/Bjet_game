@@ -35,3 +35,7 @@ The project already contains a custom WebGL2 renderer, procedural terrain chunks
 - `src/models.js` — fighter and weapon geometry
 - `src/world.js`, `src/scatter.js` — procedural terrain and environment
 - `remote.html`, `src/remote.js` — phone remote
+
+## 2 Players (split screen)
+Menu mein **2 Players** dabao. Dono players apna QR scan karein, phone par jet aur colour chunein aur **READY** dabayein. Dono ready hote hi takeoff. Zyada score wala jeetta hai.
+Keyboard: P1 = WASD, Space, E, F, Shift · P2 = Arrows, Enter, /, ., R-Shift. Alag PC se khelna ho to **Online room**.

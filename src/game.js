@@ -41,7 +41,7 @@ export function createGame(planes, emit) {
   const g = {
     players: planes.map((plane, i) => ({
       index: i, plane, pos: [planes.length > 1 ? (i ? 5.5 : -5.5) : 0, REST, 0], rot: [0, 0, 0],
-      health: 100, ammo: 300, rockets: 12, flares: 8, target: 0, down: 0, safe: 0,
+      health: 100, score: 0, kills: 0, ammo: 300, rockets: 12, flares: 8, target: 0, down: 0, safe: 0,
       throttle: .5, boosting: false, energy: 1, gear: true, landed: false, roll: 0, rollDir: 0, rollAt: -9,
       gunAt: 0, rocketAt: 0, flareAt: 0, reload: 0, side: 1,
     })),
@@ -64,17 +64,22 @@ export function createGame(planes, emit) {
       hp: 5, station: -rnd(48, 85), stay: rnd(7, 12), cool: rnd(2, 5), phase: rnd(0, 6),
     });
   }
-  function damageEnemy(e, amount) {
+  function reward(owner, points, kill = 0) {
+    g.score += points; g.kills += kill;
+    const p = g.players[owner];
+    if (p) { p.score += points; p.kills += kill; }
+  }
+  function damageEnemy(e, amount, owner) {
     e.hp -= amount;
     if (e.hp > 0) { emit('hit', {}); return; }
     emit('explode', { pos: [...e.pos], big: 1.8, kill: true });
-    g.score += 100; g.kills++;
+    reward(owner, 100, 1);
     placeEnemy(e, rnd(0, 60));
   }
   for (let i = 0; i < 3 + planes.length; i++) { const e = {}; placeEnemy(e, i * 60 - 120); g.enemies.push(e); }
 
   function launch(from, vel, hostile, target, owner) {
-    g.missiles.push({ id: nextId++, pos: [...from], vel, hostile, target, life: hostile ? 6 : 4.5, rot: [0, 0, 0] });
+    g.missiles.push({ id: nextId++, pos: [...from], vel, hostile, target, life: hostile ? 6 : 4.5, rot: [0, 0, 0], owner });
     emit('missile', { p: owner });
   }
 
@@ -108,7 +113,7 @@ export function createGame(planes, emit) {
 
     if (input.fire && p.ammo > 0 && g.time - p.gunAt > .09) {
       p.gunAt = g.time; p.ammo--; p.side = -p.side;
-      g.shots.push({ id: nextId++, pos: [p.pos[0] + p.side * .7, p.pos[1], -3] }); emit('gun', { p: p.index });
+      g.shots.push({ id: nextId++, pos: [p.pos[0] + p.side * .7, p.pos[1], -3], owner: p.index }); emit('gun', { p: p.index });
     }
     if (input.missile && p.rockets > 0 && g.time - p.rocketAt > .55) {
       p.rocketAt = g.time; p.rockets--; p.side = -p.side;
@@ -221,9 +226,9 @@ export function createGame(planes, emit) {
       const from = s.pos[2]; s.pos[2] -= 260 * dt;
       const swept = (o, r) => o.pos[2] <= from + 3 && o.pos[2] >= s.pos[2] - 3 && Math.hypot(o.pos[0] - s.pos[0], o.pos[1] - s.pos[1]) < r;
       const enemy = g.enemies.find((e) => swept(e, 2.6));
-      if (enemy) { emit('explode', { pos: [...s.pos], big: .15, quiet: true }); damageEnemy(enemy, 1); return false; }
+      if (enemy) { emit('explode', { pos: [...s.pos], big: .15, quiet: true }); damageEnemy(enemy, 1, s.owner); return false; }
       const rocket = g.missiles.find((m) => m.hostile && m.life > 0 && swept(m, 1.6));
-      if (rocket) { emit('explode', { pos: [...rocket.pos], big: .8 }); rocket.life = 0; g.score += 25; return false; }
+      if (rocket) { emit('explode', { pos: [...rocket.pos], big: .8 }); rocket.life = 0; reward(s.owner, 25); return false; }
       return s.pos[2] > -260;
     });
 
@@ -248,7 +253,7 @@ export function createGame(planes, emit) {
         if (t && !chasingJet && dist(m.pos, t.pos) < 3) { emit('explode', { pos: [...m.pos], big: .8 }); return false; }
       } else {
         const hit = g.enemies.find((e) => dist(e.pos, m.pos) < 3 + speed * dt);
-        if (hit) { damageEnemy(hit, 5); return false; }
+        if (hit) { damageEnemy(hit, 5, m.owner); return false; }
       }
       if (m.pos[1] < heightAt(m.pos[0], g.travelled - m.pos[2])) { emit('explode', { pos: [...m.pos], big: 1 }); return false; }
       return m.life > 0 && m.pos[2] < 30 && m.pos[2] > -320;
@@ -268,7 +273,7 @@ export function createGame(planes, emit) {
   const r = (a) => a.map((v) => Math.round(v * 100) / 100);
   g.snapshot = () => ({
     players: g.players.map((p) => ({
-      index: p.index, plane: p.plane, pos: r(p.pos), rot: r(p.rot), health: p.health, ammo: p.ammo, rockets: p.rockets, flares: p.flares,
+      index: p.index, plane: p.plane, score: p.score, kills: p.kills, pos: r(p.pos), rot: r(p.rot), health: p.health, ammo: p.ammo, rockets: p.rockets, flares: p.flares,
       target: p.target, down: p.down, energy: p.energy, boosting: p.boosting, gear: p.gear, low: p.low, roll: p.roll, rollDir: p.rollDir, warn: g.missiles.some((m) => m.hostile && m.target === p),
     })),
     enemies: g.enemies.map((e) => ({ id: e.id, pos: r(e.pos), vel: r(e.vel), rot: r(e.rot) })),

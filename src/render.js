@@ -131,14 +131,13 @@ export function createRenderer(canvas, preset = 'high') {
     },
     render(scene) {
       const cw = canvas.clientWidth, ch = canvas.clientHeight, ratio = Math.min(devicePixelRatio, 1.5) * q.scale;
-      const w = Math.max(32, Math.round(cw * ratio)), h = Math.max(32, Math.round(ch * ratio));
-      if (size !== w + 'x' + h) { size = w + 'x' + h; canvas.width = w; canvas.height = h; resize(w, h); }
+      // scene.views = several cameras drawn side by side (split screen)
+      const views = scene.views || [scene], n = views.length;
+      const full = Math.max(64, Math.round(cw * ratio)), h = Math.max(32, Math.round(ch * ratio)), w = Math.floor(full / n);
+      const key = full + 'x' + h + '/' + n;
+      if (size !== key) { size = key; canvas.width = full; canvas.height = h; resize(w, h); }
       const dt = scene.dt ?? (lastTime === null ? 0 : Math.max(0, Math.min(.05, scene.time - lastTime)));
       lastTime = scene.time;
-      const fov = cw < ch ? 1.35 : 1.08;
-      const cam = camera(scene.eye, scene.target, fov, cw / ch);
-      const common = (p) => { gl.useProgram(p.p); gl.uniform3fv(p.u('uEye'), cam.eye); };
-
       // simulation
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
       ocean.update(scene.time % 600);
@@ -149,6 +148,12 @@ export function createRenderer(canvas, preset = 'high') {
       if (behind < 0 || behind > CHUNK * 3) resetTerrain(scene.travelled);
       stream(scene.travelled);
 
+      const cams = views.map((view, index) => {
+      gl.disable(gl.BLEND);
+      const cssWidth = cw / n, fov = n > 1 ? 1.2 : cw < ch ? 1.35 : 1.08;
+      const cam = camera(view.eye, view.target, fov, cssWidth / ch);
+      cam.width = cssWidth;
+      const common = (p) => { gl.useProgram(p.p); gl.uniform3fv(p.u('uEye'), cam.eye); };
       // ---------- opaque ----------
       bind(gl, T.msaa); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LESS);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -156,9 +161,9 @@ export function createRenderer(canvas, preset = 'high') {
       for (const c of chunks) {
         gl.uniform1f(land.u('uZ'), scene.travelled - c.d); gl.uniform1f(land.u('uD'), ((c.d % LOOP) + LOOP) % LOOP);
         // only the strip of land the camera can see
-        const depth = scene.eye[2] - (scene.travelled - c.d - CHUNK);
+        const depth = view.eye[2] - (scene.travelled - c.d - CHUNK);
         if (depth <= 0) continue;
-        const [first, columns] = visibleColumns(depth * cam.tan * cam.aspect * 1.2 + Math.abs(scene.eye[0]) + 25);
+        const [first, columns] = visibleColumns(depth * cam.tan * cam.aspect * 1.2 + Math.abs(view.eye[0]) + 25);
         gl.bindVertexArray(c.m.vao); gl.drawElements(gl.TRIANGLES, columns * NZ * 6, gl.UNSIGNED_INT, first * NZ * 24);
       }
       common(obj); gl.uniformMatrix4fv(obj.u('uVP'), false, cam.vp); gl.uniform1f(obj.u('uTime'), scene.time);
@@ -173,7 +178,7 @@ export function createRenderer(canvas, preset = 'high') {
       common(inst); gl.uniformMatrix4fv(inst.u('uVP'), false, cam.vp); gl.uniform1f(inst.u('uTime'), scene.time % 1000);
       for (const c of chunks) {
         const z = scene.travelled - c.d;
-        if (z - CHUNK > scene.eye[2] + 30) continue; // wholly behind the camera
+        if (z - CHUNK > view.eye[2] + 30) continue; // wholly behind the camera
         gl.uniform1f(inst.u('uZ'), z);
         for (const [name, b] of Object.entries(c.batches)) {
           if (!b.n) continue;
@@ -216,13 +221,15 @@ export function createRenderer(canvas, preset = 'high') {
       gl.bindVertexArray(null);
       post.composite(T.volume.tex, T.hdr);
       bind(gl, T.hdr); particles.draw(cam, T.depth, w, h);
-      post.run(cam, T.hdr.tex, T.depth, T.volume.tex, scene.time, scene.damage || 0, w, h);
+      post.run(cam, T.hdr.tex, T.depth, T.volume.tex, scene.time, view.damage || 0, w, h, index * w);
       return cam;
+      });
+      return scene.views ? cams : cams[0];
     },
     // world position -> CSS pixels, or null when behind the camera
     project(cam, p) {
       const m = cam.vp, x = m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], y = m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
-      return w > 0 ? [(x / w + 1) / 2 * canvas.clientWidth, (1 - y / w) / 2 * canvas.clientHeight] : null;
+      return w > 0 ? [(x / w + 1) / 2 * cam.width, (1 - y / w) / 2 * canvas.clientHeight] : null;
     },
   };
 }

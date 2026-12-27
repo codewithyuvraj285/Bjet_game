@@ -141,6 +141,8 @@ export function unlockAudio() {
   ac.resume();
 }
 
+export const audioBlocked = () => !!ac && ac.state !== 'running';
+
 // distance 0 = own jet; further away is quieter and duller
 export function play(name, distance = 0) {
   if (ac?.state !== 'running') return;
